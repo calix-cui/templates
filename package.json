@@ -1,0 +1,35 @@
+{
+  "name": "templates",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "npm@11.21.0",
+  "devEngines": {
+    "runtime": {
+      "name": "node",
+      "version": "24.21.0",
+      "onFail": "error"
+    },
+    "packageManager": {
+      "name": "npm",
+      "version": "11.21.0",
+      "onFail": "error"
+    }
+  },
+  "scripts": {
+    "lint": "eslint . --config eslint.config.mjs --max-warnings 0 --no-inline-config",
+    "check:deps": "depcruise --config dependency-cruiser.cjs --output-type err-long ."
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@playwright/test": "1.65.2",
+    "@vue/compiler-sfc": "3.5.47",
+    "dependency-cruiser": "18.9.0",
+    "eslint": "10.16.0",
+    "eslint-plugin-vue": "10.13.0",
+    "globals": "17.15.0",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.75.0",
+    "vue-eslint-parser": "10.5.1"
+  }
+}
