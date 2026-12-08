@@ -1,0 +1,117 @@
+name: Verify
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  checks:
+    name: required-checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: 校验任务和变更范围
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/verify-evidence"
+          if [[ ! "$PR_TITLE" =~ ^\[([A-Z][0-9]{2}[A-Z]?)\]([[:space:]]|$) ]]; then
+            printf '%s\n' 'PR 标题必须以一个任务 ID 开头，例如 [G04] 启用必过检查' >&2
+            exit 1
+          fi
+          task_id="${BASH_REMATCH[1]}"
+          git show "$BASE_SHA:scripts/ci/check-scope.mjs" > "$RUNNER_TEMP/check-scope.mjs"
+          node "$RUNNER_TEMP/check-scope.mjs" "$BASE_SHA" "$HEAD_SHA" "$task_id" \
+            2>&1 | tee "$RUNNER_TEMP/verify-evidence/scope.log"
+      - name: 安装锁定版本的 npm
+        run: |
+          npm_version=$(node -p "require('./package.json').devEngines.packageManager.version")
+          if [[ ! "$npm_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            printf '%s\n' 'npm 必须使用精确版本' >&2
+            exit 1
+          fi
+          (
+            cd "$RUNNER_TEMP"
+            npm install --prefix "$RUNNER_TEMP/pinned-npm" --no-save --no-package-lock \
+              --ignore-scripts --no-audit --no-fund "npm@$npm_version"
+          )
+          printf '%s\n' "$RUNNER_TEMP/pinned-npm/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: 安装锁定依赖
+        run: npm ci --no-audit --no-fund 2>&1 | tee "$RUNNER_TEMP/verify-evidence/install.log"
+      - name: Lint
+        run: npm run lint 2>&1 | tee "$RUNNER_TEMP/verify-evidence/lint.log"
+      - name: 检查目录依赖
+        run: npm run check:deps 2>&1 | tee "$RUNNER_TEMP/verify-evidence/dependencies.log"
+      - name: 验证任务范围检查器
+        run: node --test tests/ci/check-scope.test.mjs 2>&1 | tee "$RUNNER_TEMP/verify-evidence/scope-tests.log"
+      - name: 归档验收证据
+        if: ${{ always() }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: verify-evidence-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/verify-evidence
+          if-no-files-found: ignore
+          retention-days: 7
+
+  verify:
+    name: verify
+    needs: checks
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: 拦截未通过的检查
+        env:
+          CHECKS_RESULT: ${{ needs.checks.result }}
+        run: |
+          if [[ "$CHECKS_RESULT" != success ]]; then
+            printf '必需检查结果：%s\n' "$CHECKS_RESULT" >&2
+            exit 1
+          fi
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: 读取基准提交的证据规则
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if git cat-file -e "$BASE_SHA:scripts/ci/check-evidence.mjs"; then
+            git show "$BASE_SHA:scripts/ci/check-evidence.mjs" > "$RUNNER_TEMP/check-evidence.mjs"
+          elif [[ "$BASE_SHA" == cc82907102c6f0ad825c63fbfa2682596ac48965 ]]; then
+            # G04 首次入库时，已确认的 G03 基线尚无这份规则。
+            cp scripts/ci/check-evidence.mjs "$RUNNER_TEMP/check-evidence.mjs"
+          else
+            printf '%s\n' '基准提交缺少证据规则' >&2
+            exit 1
+          fi
+      - name: 下载本次运行的证据
+        continue-on-error: true
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: verify-evidence-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/verified-evidence
+      - name: 校验必需证据
+        run: node "$RUNNER_TEMP/check-evidence.mjs" "$RUNNER_TEMP/verified-evidence"
