@@ -62,6 +62,8 @@ jobs:
         run: npm run check:deps 2>&1 | tee "$RUNNER_TEMP/verify-evidence/dependencies.log"
       - name: 验证任务范围检查器
         run: node --test tests/ci/check-scope.test.mjs 2>&1 | tee "$RUNNER_TEMP/verify-evidence/scope-tests.log"
+      - name: 模拟缺失 Lint 证据
+        run: rm "$RUNNER_TEMP/verify-evidence/lint.log"
       - name: 归档验收证据
         if: ${{ always() }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
