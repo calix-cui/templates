@@ -1,0 +1,9 @@
+/.github/ @calix-cui
+/scripts/ci/ @calix-cui
+/tests/ci/ @calix-cui
+/specs/initial-release/ @calix-cui
+/.node-version @calix-cui
+/package.json @calix-cui
+/package-lock.json @calix-cui
+/eslint.config.mjs @calix-cui
+/dependency-cruiser.cjs @calix-cui
